@@ -1,0 +1,52 @@
+---
+- name: Update cPanel Software
+  hosts: all
+  become: yes
+  gather_facts: false
+
+  tasks:
+    - name: Check if cPanel is installed
+      stat:
+        path: /usr/local/cpanel
+      register: cpanel_stat
+
+    - name: Fail if cPanel is not installed
+      fail:
+        msg: "cPanel is not installed on this host. Aborting update."
+      when: not cpanel_stat.stat.exists
+
+    - name: Get current cPanel version
+      command: cat /usr/local/cpanel/version
+      register: pre_version
+      changed_when: false
+      ignore_errors: yes
+
+    - name: Display current cPanel version
+      debug:
+        msg: "Current cPanel version: {{ pre_version.stdout | default('Unknown') }}"
+
+    - name: Run cPanel update script (/scripts/upcp)
+      command: /scripts/upcp
+      async: 3600  # Sets maximum runtime to 1 hour (3600 seconds)
+      poll: 60     # Checks the status every 60 seconds to prevent SSH connection timeouts
+      register: upcp_result
+
+    - name: Verify cPanel update completed successfully
+      command: tail -n 20 /var/cpanel/updatelogs/last
+      register: upcp_log
+      changed_when: false
+      failed_when: "'Completed all updates' not in upcp_log.stdout"
+
+    - name: Display log verification result
+      debug:
+        msg: "Update sanity check passed. Log contains 'Completed all updates'."
+
+    - name: Get new cPanel version
+      command: cat /usr/local/cpanel/version
+      register: post_version
+      changed_when: false
+      ignore_errors: yes
+
+    - name: Display newly installed cPanel version
+      debug:
+        msg: "New cPanel version: {{ post_version.stdout | default('Unknown') }}"
